@@ -624,4 +624,502 @@ RunService.Heartbeat:Connect(function(rawDt)
             task.spawn(function()
                 positionProp(item.prop, cf)
                 pending -= 1
-   
+            end)
+        end
+    end
+    cursor = (lastProcessed % n) + 1
+end)
+
+--============ GUI (unchanged style) ============
+local gui = Instance.new("ScreenGui")
+gui.Name = "PropBodyHub"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = lp:WaitForChild("PlayerGui")
+
+local C_BG      = Color3.fromRGB(28, 30, 40)
+local C_TITLE   = Color3.fromRGB(42, 44, 58)
+local C_TEXT    = Color3.fromRGB(230, 230, 240)
+local C_DIM     = Color3.fromRGB(150, 152, 172)
+local C_BLUE    = Color3.fromRGB(80, 130, 200)
+local C_PINK    = Color3.fromRGB(200, 90, 140)
+local C_PURPLE  = Color3.fromRGB(120, 100, 200)
+local C_GRAY    = Color3.fromRGB(80, 82, 100)
+local C_RED     = Color3.fromRGB(190, 70, 80)
+local C_YELLOW  = Color3.fromRGB(210, 170, 60)
+local C_FIELD   = Color3.fromRGB(52, 54, 70)
+local C_GREEN   = Color3.fromRGB(60, 160, 100)
+local C_INDIGO  = Color3.fromRGB(95, 85, 175)
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 240, 0, 250)
+frame.Position = UDim2.new(0.5, -120, 0.2, 0)
+frame.BackgroundColor3 = C_BG
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.ClipsDescendants = true
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -60, 0, 28)
+title.BackgroundColor3 = C_TITLE
+title.BorderSizePixel = 0
+title.Text = "  Prop Hub"
+title.TextColor3 = C_TEXT
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Font = Enum.Font.GothamBold
+title.TextSize = 12
+title.Parent = frame
+Instance.new("UICorner", title).CornerRadius = UDim.new(0, 8)
+
+local function smallBtn(txt, xPos, bg)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0, 24, 0, 24)
+    b.Position = UDim2.new(1, xPos, 0, 2)
+    b.BackgroundColor3 = bg
+    b.Text = txt; b.TextColor3 = Color3.new(1,1,1)
+    b.Font = Enum.Font.GothamBold; b.TextSize = 13
+    b.Parent = frame
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+    return b
+end
+
+local minBtn   = smallBtn("−", -56, C_YELLOW)
+local closeBtn = smallBtn("✕", -28, C_RED)
+
+targetLabel = Instance.new("TextLabel")
+targetLabel.Size = UDim2.new(0, 94, 0, 22)
+targetLabel.Position = UDim2.new(0, 8, 0, 30)
+targetLabel.BackgroundTransparency = 1
+targetLabel.Text = "Sender: none"
+targetLabel.TextColor3 = C_DIM
+targetLabel.TextXAlignment = Enum.TextXAlignment.Left
+targetLabel.Font = Enum.Font.Gotham; targetLabel.TextSize = 11
+targetLabel.Parent = frame
+
+local refreshBtn = Instance.new("TextButton")
+refreshBtn.Size = UDim2.new(0, 24, 0, 22)
+refreshBtn.Position = UDim2.new(0, 104, 0, 30)
+refreshBtn.BackgroundColor3 = C_FIELD
+refreshBtn.Text = "↻"; refreshBtn.TextColor3 = C_TEXT
+refreshBtn.Font = Enum.Font.GothamBold; refreshBtn.TextSize = 13
+refreshBtn.Parent = frame
+Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0, 5)
+
+local selectBtn = Instance.new("TextButton")
+selectBtn.Size = UDim2.new(0, 100, 0, 22)
+selectBtn.Position = UDim2.new(1, -108, 0, 30)
+selectBtn.BackgroundColor3 = C_PURPLE
+selectBtn.Text = "Select"; selectBtn.TextColor3 = C_TEXT
+selectBtn.Font = Enum.Font.GothamBold; selectBtn.TextSize = 11
+selectBtn.Parent = frame
+Instance.new("UICorner", selectBtn).CornerRadius = UDim.new(0, 5)
+
+destLabel = Instance.new("TextLabel")
+destLabel.Size = UDim2.new(0, 118, 0, 22)
+destLabel.Position = UDim2.new(0, 8, 0, 56)
+destLabel.BackgroundTransparency = 1
+destLabel.Text = "Dest: none"
+destLabel.TextColor3 = C_DIM
+destLabel.TextXAlignment = Enum.TextXAlignment.Left
+destLabel.Font = Enum.Font.Gotham; destLabel.TextSize = 11
+destLabel.Parent = frame
+
+local select2Btn = Instance.new("TextButton")
+select2Btn.Size = UDim2.new(0, 100, 0, 22)
+select2Btn.Position = UDim2.new(1, -108, 0, 56)
+select2Btn.BackgroundColor3 = C_PURPLE
+select2Btn.Text = "Select 2"; select2Btn.TextColor3 = C_TEXT
+select2Btn.Font = Enum.Font.GothamBold; select2Btn.TextSize = 11
+select2Btn.Parent = frame
+Instance.new("UICorner", select2Btn).CornerRadius = UDim.new(0, 5)
+
+local motionLabel = Instance.new("TextLabel")
+motionLabel.Size = UDim2.new(1, -16, 0, 12)
+motionLabel.Position = UDim2.new(0, 8, 0, 84)
+motionLabel.BackgroundTransparency = 1
+motionLabel.Text = "MOTION"
+motionLabel.TextColor3 = C_DIM
+motionLabel.TextXAlignment = Enum.TextXAlignment.Left
+motionLabel.Font = Enum.Font.GothamBold
+motionLabel.TextSize = 9
+motionLabel.Parent = frame
+
+local orbitBtn = Instance.new("TextButton")
+orbitBtn.Size = UDim2.new(0, 72, 0, 26)
+orbitBtn.Position = UDim2.new(0, 8, 0, 98)
+orbitBtn.BackgroundColor3 = C_BLUE
+orbitBtn.Text = "Orbit"; orbitBtn.TextColor3 = C_TEXT
+orbitBtn.Font = Enum.Font.GothamBold; orbitBtn.TextSize = 11
+orbitBtn.Parent = frame
+Instance.new("UICorner", orbitBtn).CornerRadius = UDim.new(0, 6)
+
+local chaosBtn = Instance.new("TextButton")
+chaosBtn.Size = UDim2.new(0, 72, 0, 26)
+chaosBtn.Position = UDim2.new(0, 84, 0, 98)
+chaosBtn.BackgroundColor3 = C_PINK
+chaosBtn.Text = "Chaos"; chaosBtn.TextColor3 = C_TEXT
+chaosBtn.Font = Enum.Font.GothamBold; chaosBtn.TextSize = 11
+chaosBtn.Parent = frame
+Instance.new("UICorner", chaosBtn).CornerRadius = UDim.new(0, 6)
+
+local voidBtn = Instance.new("TextButton")
+voidBtn.Size = UDim2.new(0, 72, 0, 26)
+voidBtn.Position = UDim2.new(0, 160, 0, 98)
+voidBtn.BackgroundColor3 = C_INDIGO
+voidBtn.Text = "Void"; voidBtn.TextColor3 = C_TEXT
+voidBtn.Font = Enum.Font.GothamBold; voidBtn.TextSize = 11
+voidBtn.Parent = frame
+Instance.new("UICorner", voidBtn).CornerRadius = UDim.new(0, 6)
+
+dupeBtn = Instance.new("TextButton")
+dupeBtn.Size = UDim2.new(1, -16, 0, 22)
+dupeBtn.Position = UDim2.new(0, 8, 0, 128)
+dupeBtn.BackgroundColor3 = C_TEAL
+dupeBtn.Text = "Dupe (0/" .. MAX_PROPS .. ")"
+dupeBtn.TextColor3 = C_TEXT
+dupeBtn.Font = Enum.Font.GothamBold
+dupeBtn.TextSize = 11
+dupeBtn.Parent = frame
+Instance.new("UICorner", dupeBtn).CornerRadius = UDim.new(0, 5)
+
+local actionLabel = Instance.new("TextLabel")
+actionLabel.Size = UDim2.new(1, -16, 0, 12)
+actionLabel.Position = UDim2.new(0, 8, 0, 156)
+actionLabel.BackgroundTransparency = 1
+actionLabel.Text = "ACTIONS"
+actionLabel.TextColor3 = C_DIM
+actionLabel.TextXAlignment = Enum.TextXAlignment.Left
+actionLabel.Font = Enum.Font.GothamBold
+actionLabel.TextSize = 9
+actionLabel.Parent = frame
+
+local toMeBtn = Instance.new("TextButton")
+toMeBtn.Size = UDim2.new(0, 108, 0, 26)
+toMeBtn.Position = UDim2.new(0, 8, 0, 170)
+toMeBtn.BackgroundColor3 = C_GREEN
+toMeBtn.Text = "To Me"; toMeBtn.TextColor3 = C_TEXT
+toMeBtn.Font = Enum.Font.GothamBold; toMeBtn.TextSize = 11
+toMeBtn.Parent = frame
+Instance.new("UICorner", toMeBtn).CornerRadius = UDim.new(0, 6)
+
+local toTargetBtn = Instance.new("TextButton")
+toTargetBtn.Size = UDim2.new(0, 108, 0, 26)
+toTargetBtn.Position = UDim2.new(1, -116, 0, 170)
+toTargetBtn.BackgroundColor3 = C_GREEN
+toTargetBtn.Text = "To Target"; toTargetBtn.TextColor3 = C_TEXT
+toTargetBtn.Font = Enum.Font.GothamBold; toTargetBtn.TextSize = 11
+toTargetBtn.Parent = frame
+Instance.new("UICorner", toTargetBtn).CornerRadius = UDim.new(0, 6)
+
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.new(1, -16, 0, 22)
+stopBtn.Position = UDim2.new(0, 8, 0, 200)
+stopBtn.BackgroundColor3 = C_GRAY
+stopBtn.Text = "Reset"; stopBtn.TextColor3 = C_TEXT
+stopBtn.Font = Enum.Font.GothamBold; stopBtn.TextSize = 11
+stopBtn.Parent = frame
+Instance.new("UICorner", stopBtn).CornerRadius = UDim.new(0, 5)
+
+statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -16, 0, 16)
+statusLabel.Position = UDim2.new(0, 8, 0, 226)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "  Idle"; statusLabel.TextColor3 = C_DIM
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Font = Enum.Font.Gotham; statusLabel.TextSize = 10
+statusLabel.Parent = frame
+
+local expandedSize  = UDim2.new(0, 240, 0, 250)
+local minimizedSize = UDim2.new(0, 240, 0, 28)
+local isMinimized = false
+
+local function setMinimized(v)
+    isMinimized = v
+    frame.Size = v and minimizedSize or expandedSize
+    for _, c in ipairs(frame:GetChildren()) do
+        if c:IsA("GuiObject") and c ~= title and c ~= closeBtn and c ~= minBtn then
+            c.Visible = not v
+        end
+    end
+    minBtn.Text = v and "+" or "−"
+end
+
+local dragging, dragInput, dragStart, startPos
+title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = frame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+title.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input == dragInput then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+local function updateTargetLabel()
+    if #targets == 0 then
+        targetLabel.Text = "Sender: none"
+    elseif #targets == 1 then
+        targetLabel.Text = "Sender: " .. refLabel(targets[1])
+    else
+        targetLabel.Text = #targets .. " targets"
+    end
+    destLabel.Text = "Dest: " .. refLabel(secondTarget)
+end
+
+local targetPicker, backdrop
+
+local function closePicker()
+    if targetPicker then targetPicker:Destroy(); targetPicker = nil end
+    if backdrop then backdrop:Destroy(); backdrop = nil end
+end
+
+local function showPicker(initialList, onApply, singleSelect)
+    closePicker()
+    backdrop = Instance.new("TextButton")
+    backdrop.Size = UDim2.new(1, 0, 1, 0)
+    backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
+    backdrop.BackgroundTransparency = 0.5
+    backdrop.Text = ""; backdrop.AutoButtonColor = false
+    backdrop.Parent = gui
+    backdrop.MouseButton1Click:Connect(closePicker)
+
+    targetPicker = Instance.new("Frame")
+    targetPicker.Size = UDim2.new(0, 220, 0, 320)
+    targetPicker.Position = UDim2.new(0.5, -110, 0.5, -160)
+    targetPicker.BackgroundColor3 = C_BG
+    targetPicker.Parent = gui
+    Instance.new("UICorner", targetPicker).CornerRadius = UDim.new(0, 8)
+
+    local head = Instance.new("TextLabel")
+    head.Size = UDim2.new(1, -40, 0, 28)
+    head.BackgroundTransparency = 1
+    head.Text = singleSelect and "Pick Dest Target" or "Pick Sender(s)"
+    head.TextColor3 = C_TEXT
+    head.Font = Enum.Font.GothamBold; head.TextSize = 12
+    head.Parent = targetPicker
+
+    local closeP = Instance.new("TextButton")
+    closeP.Size = UDim2.new(0, 24, 0, 24)
+    closeP.Position = UDim2.new(1, -28, 0, 2)
+    closeP.BackgroundColor3 = C_RED
+    closeP.Text = "✕"; closeP.TextColor3 = Color3.new(1,1,1)
+    closeP.Font = Enum.Font.GothamBold; closeP.TextSize = 12
+    closeP.Parent = targetPicker
+    Instance.new("UICorner", closeP).CornerRadius = UDim.new(0, 5)
+    closeP.MouseButton1Click:Connect(closePicker)
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -14, 1, -82)
+    scroll.Position = UDim2.new(0, 7, 0, 30)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 3
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.Parent = targetPicker
+
+    local list = Instance.new("UIListLayout")
+    list.Padding = UDim.new(0, 4); list.Parent = scroll
+
+    local tempSel = {}
+    for _, t in ipairs(initialList or {}) do tempSel[t.obj] = t end
+
+    local rowRefreshers = {}
+
+    local function addHeader(txt)
+        local h = Instance.new("TextLabel")
+        h.Size = UDim2.new(1, 0, 0, 18)
+        h.BackgroundTransparency = 1
+        h.Text = "  " .. txt
+        h.TextColor3 = C_DIM
+        h.Font = Enum.Font.GothamBold; h.TextSize = 10
+        h.TextXAlignment = Enum.TextXAlignment.Left
+        h.Parent = scroll
+    end
+
+    local function addToggle(displayName, obj, kind)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, 0, 0, 32)
+        btn.TextXAlignment = Enum.TextXAlignment.Left
+        btn.TextColor3 = C_TEXT
+        btn.Font = Enum.Font.Gotham; btn.TextSize = 12
+        btn.Parent = scroll
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+        local function refresh()
+            if tempSel[obj] then
+                btn.BackgroundColor3 = C_GREEN
+                btn.Text = "  ✓ " .. displayName
+            else
+                btn.BackgroundColor3 = C_FIELD
+                btn.Text = "    " .. displayName
+            end
+        end
+        refresh()
+        table.insert(rowRefreshers, refresh)
+
+        btn.MouseButton1Click:Connect(function()
+            if singleSelect then
+                local wasSelected = tempSel[obj] ~= nil
+                tempSel = {}
+                if not wasSelected then
+                    tempSel[obj] = {kind = kind, obj = obj}
+                end
+                for _, r in ipairs(rowRefreshers) do r() end
+            else
+                if tempSel[obj] then tempSel[obj] = nil
+                else tempSel[obj] = {kind = kind, obj = obj} end
+                refresh()
+            end
+        end)
+    end
+
+    addHeader("Players")
+    for _, plr in ipairs(Players:GetPlayers()) do addToggle(plr.Name, plr, "player") end
+    addHeader("Vehicles")
+    local vehs = findVehicles()
+    if #vehs == 0 then
+        local h = Instance.new("TextLabel")
+        h.Size = UDim2.new(1, 0, 0, 22)
+        h.BackgroundTransparency = 1
+        h.Text = "    (none)"; h.TextColor3 = C_DIM
+        h.Font = Enum.Font.Gotham; h.TextSize = 11
+        h.TextXAlignment = Enum.TextXAlignment.Left
+        h.Parent = scroll
+    else
+        for _, veh in ipairs(vehs) do addToggle(veh.Name, veh, "vehicle") end
+    end
+
+    local applyBtn = Instance.new("TextButton")
+    applyBtn.Size = UDim2.new(1, -14, 0, 32)
+    applyBtn.Position = UDim2.new(0, 7, 1, -40)
+    applyBtn.BackgroundColor3 = C_GREEN
+    applyBtn.Text = "Apply"; applyBtn.TextColor3 = C_TEXT
+    applyBtn.Font = Enum.Font.GothamBold; applyBtn.TextSize = 12
+    applyBtn.Parent = targetPicker
+    Instance.new("UICorner", applyBtn).CornerRadius = UDim.new(0, 5)
+
+    applyBtn.MouseButton1Click:Connect(function()
+        local selected = {}
+        for _, ref in pairs(tempSel) do
+            if ref.obj and ref.obj.Parent then
+                if (ref.kind == "player" and ref.obj:IsA("Player"))
+                or (ref.kind == "vehicle" and ref.obj:IsA("Model")) then
+                    table.insert(selected, ref)
+                end
+            end
+        end
+        table.sort(selected, function(a, b)
+            return (a.obj.Name or "") < (b.obj.Name or "")
+        end)
+        onApply(selected)
+        closePicker()
+    end)
+end
+
+local function pickTargets()
+    showPicker(targets, function(list)
+        targets = list
+        updateTargetLabel()
+        if #targets == 0 then
+            if mode == "orbit" or mode == "chaos" or mode == "escort" then stopAll() end
+            setStatus("No targets")
+        elseif mode == "orbit" then startOrbit()
+        elseif mode == "chaos" then startChaos()
+        elseif mode == "escort" then startEscort(escortToMe) end
+    end, false)
+end
+
+local function pickSecondTarget()
+    local initial = secondTarget and {secondTarget} or {}
+    showPicker(initial, function(list)
+        secondTarget = list[1]
+        updateTargetLabel()
+        if mode == "escort" and not escortToMe then
+            if secondTarget then startEscort(false)
+            else setStatus("Dest cleared"); task.delay(2, setModeStatus) end
+        end
+    end, true)
+end
+
+local function refreshTargets()
+    updatePropsCache(); captureOriginals()
+    local newT = {}
+    for _, t in ipairs(targets) do
+        if t.obj and t.obj.Parent then
+            if (t.kind == "player" and t.obj:IsA("Player"))
+            or (t.kind == "vehicle" and t.obj:IsA("Model")) then
+                table.insert(newT, t)
+            end
+        end
+    end
+    targets = newT
+    if secondTarget and (not secondTarget.obj or not secondTarget.obj.Parent) then
+        secondTarget = nil
+    end
+    updateTargetLabel()
+    updateDupeLabel()
+    if mode == "orbit" then
+        if #targets == 0 then stopAll() else startOrbit() end
+    elseif mode == "chaos" then
+        if #targets == 0 then stopAll() else startChaos() end
+    elseif mode == "chaos_void" then
+        startChaosVoid()
+    elseif mode == "escort" then
+        if #targets == 0 then stopAll()
+        else startEscort(escortToMe) end
+    end
+end
+
+selectBtn.MouseButton1Click:Connect(pickTargets)
+select2Btn.MouseButton1Click:Connect(pickSecondTarget)
+refreshBtn.MouseButton1Click:Connect(refreshTargets)
+dupeBtn.MouseButton1Click:Connect(dupeProp)
+orbitBtn.MouseButton1Click:Connect(startOrbit)
+chaosBtn.MouseButton1Click:Connect(startChaos)
+voidBtn.MouseButton1Click:Connect(startChaosVoid)
+toMeBtn.MouseButton1Click:Connect(function() startEscort(true) end)
+toTargetBtn.MouseButton1Click:Connect(function() startEscort(false) end)
+stopBtn.MouseButton1Click:Connect(stopAll)
+minBtn.MouseButton1Click:Connect(function() setMinimized(not isMinimized) end)
+closeBtn.MouseButton1Click:Connect(function() stopAll(); gui:Destroy() end)
+
+Players.PlayerRemoving:Connect(function(p)
+    local changed = false
+    for i = #targets, 1, -1 do
+        if targets[i].kind == "player" and targets[i].obj == p then
+            table.remove(targets, i); changed = true
+        end
+    end
+    if secondTarget and secondTarget.kind == "player" and secondTarget.obj == p then
+        secondTarget = nil; changed = true
+    end
+    lastPositions[p] = nil
+    if changed then
+        updateTargetLabel()
+        if #targets == 0 then
+            if mode == "orbit" or mode == "chaos" or mode == "escort" then stopAll() end
+        elseif mode == "orbit" then startOrbit()
+        elseif mode == "chaos" then startChaos()
+        elseif mode == "escort" then startEscort(escortToMe) end
+    end
+end)
+
+updatePropsCache()
+updateDupeLabel()
+updateTargetLabel()
