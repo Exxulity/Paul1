@@ -1,0 +1,627 @@
+--============ Services ============
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local lp = Players.LocalPlayer
+local propsCache = {}
+local originalPivots = {}
+
+--============ Config ============
+local BODY_ORBIT_RADIUS    = 2.5
+local BODY_ORBIT_SPEED     = 8
+local BODY_HEIGHT_VAR      = 2.0
+local VEH_ORBIT_RADIUS     = 6
+local VEH_ORBIT_SPEED      = 8
+local VEH_HEIGHT           = 3
+local BODY_CHAOS_RADIUS    = 4
+local BODY_CHAOS_SPEED_MIN = 15
+local BODY_CHAOS_SPEED_MAX = 30
+local BODY_SPIN_MIN        = 20
+local BODY_SPIN_MAX        = 45
+
+local SEND_INTERVAL   = 1 / 25
+local MAX_PENDING     = 40
+local TELEPORT_STUDS  = 30
+local VOID_POS        = Vector3.new(0, -1000, 0)
+
+local MAX_PROPS   = 15
+local DUPE_DELAY  = 0.06
+local DUPE_SETTLE = 0.4
+
+local ESCORT_SPREAD = 5      -- horizontal spread around target
+
+--============ State ============
+local mode = "idle"   -- idle | orbit | chaos | chaos_void | escort
+local targets = {}
+local secondTarget = nil
+local propGroups = {}
+local orbitState = {}
+local chaosState = {}
+
+local escortSender   = nil
+local escortReceiver = nil
+local escortPhase    = "sender"
+local escortToMe     = true
+local escortState    = {}
+
+local statusLabel, targetLabel, destLabel, dupeBtn
+
+local sendAccum  = 0
+local pending    = 0
+local cursor     = 1
+local lastPositions = {}
+local voidedProps   = {}
+local dupeBusy      = false
+
+--============ Prop helpers ============
+local function updatePropsCache()
+    table.clear(propsCache)
+    local workspaceCom = workspace:FindFirstChild("WorkspaceCom")
+    if not workspaceCom then return end
+    for _, folder in ipairs(workspaceCom:GetChildren()) do
+        for _, prop in ipairs(folder:GetChildren()) do
+            if prop:IsA("Model")
+            and prop.Name:sub(1, 4) == "Prop"
+            and prop.Name:find(lp.Name) then
+                table.insert(propsCache, prop)
+            end
+        end
+    end
+end
+
+local function captureOriginals()
+    for _, prop in ipairs(propsCache) do
+        if prop:IsA("Model") and not originalPivots[prop] then
+            originalPivots[prop] = prop:GetPivot()
+        end
+    end
+end
+
+local function positionProp(prop, cf)
+    if not prop or not prop.Parent then return end
+    pcall(function()
+        local remote = prop:FindFirstChild("SetCurrentCFrame")
+        if remote and remote:IsA("RemoteFunction") then
+            remote:InvokeServer(cf)
+        end
+    end)
+end
+
+local function distributeProps()
+    updatePropsCache()
+    captureOriginals()
+    for k in pairs(propGroups) do propGroups[k] = nil end
+    if #targets == 0 then return end
+    for _, t in ipairs(targets) do propGroups[t] = {} end
+    local i = 1
+    for _, prop in ipairs(propsCache) do
+        if prop:IsA("Model") then
+            table.insert(propGroups[targets[i]], prop)
+            i += 1
+            if i > #targets then i = 1 end
+        end
+    end
+end
+
+local function resetStates()
+    table.clear(orbitState)
+    table.clear(chaosState)
+    table.clear(voidedProps)
+    table.clear(lastPositions)
+    table.clear(escortState)
+    escortSender   = nil
+    escortReceiver = nil
+    escortPhase    = "sender"
+    pending = 0
+    cursor  = 1
+    sendAccum = 0
+end
+
+local function setStatus(txt)
+    if statusLabel then statusLabel.Text = "  " .. txt end
+end
+
+local function setModeStatus()
+    if mode == "orbit" then setStatus("Orbit")
+    elseif mode == "chaos" then setStatus("Chaos")
+    elseif mode == "chaos_void" then setStatus("Chaos Void")
+    elseif mode == "escort" then
+        if escortPhase == "sender" then
+            setStatus("Waiting sit on " .. refLabel(escortSender))
+        else
+            setStatus("Delivered → " .. refLabel(escortReceiver))
+        end
+    else setStatus("Idle") end
+end
+
+local function findVehicles()
+    local list = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("VehicleSeat") then
+            local model = obj:FindFirstAncestorOfClass("Model")
+            if model and not table.find(list, model) then
+                table.insert(list, model)
+            end
+        end
+    end
+    return list
+end
+
+local function refLabel(ref)
+    if not ref then return "(none)" end
+    if ref.kind == "me" then return "Me" end
+    return ((ref.kind == "vehicle") and "🚗 " or "") .. (ref.obj.Name or "?")
+end
+
+--============ Position getter for any ref ============
+local function posOf(ref)
+    if not ref then return nil end
+    if ref.kind == "me" then
+        local char = lp.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        return hrp and hrp.Position
+    elseif ref.kind == "player" then
+        local char = ref.obj and ref.obj.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        return hrp and hrp.Position
+    elseif ref.kind == "vehicle" then
+        if ref.obj and ref.obj.Parent then
+            local ok, cf = pcall(function() return ref.obj:GetPivot() end)
+            if ok and cf then return cf.Position end
+        end
+    end
+end
+
+local function cfOf(ref)
+    if not ref then return nil end
+    if ref.kind == "me" then
+        local char = lp.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        return hrp and CFrame.new(hrp.Position)
+    elseif ref.kind == "player" then
+        if ref.obj and ref.obj.Parent then
+            local char = ref.obj.Character
+            local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then return CFrame.new(hrp.Position) end
+        end
+    elseif ref.kind == "vehicle" then
+        if ref.obj and ref.obj.Parent then
+            local ok, cf = pcall(function() return ref.obj:GetPivot() end)
+            if ok and cf then return cf end
+        end
+    end
+    return nil
+end
+
+--============ Dupe label ============
+local C_GRAY_DEAD = Color3.fromRGB(45, 60, 70)
+local C_TEAL      = Color3.fromRGB(60, 180, 170)
+
+local function updateDupeLabel()
+    if not dupeBtn then return end
+    if dupeBusy then
+        dupeBtn.Text = "Duping..."
+        dupeBtn.BackgroundColor3 = Color3.fromRGB(80, 82, 100)
+        return
+    end
+    updatePropsCache()
+    local n = #propsCache
+    if n >= MAX_PROPS then
+        dupeBtn.Text = "Max (" .. MAX_PROPS .. "/" .. MAX_PROPS .. ")"
+        dupeBtn.BackgroundColor3 = C_GRAY_DEAD
+    elseif n == 0 then
+        dupeBtn.Text = "Dupe (place a prop)"
+        dupeBtn.BackgroundColor3 = Color3.fromRGB(80, 82, 100)
+    else
+        dupeBtn.Text = "Dupe (" .. n .. "/" .. MAX_PROPS .. ")"
+        dupeBtn.BackgroundColor3 = C_TEAL
+    end
+end
+
+local function dupeProp()
+    if dupeBusy then return end
+    updatePropsCache(); captureOriginals()
+
+    if #propsCache == 0 then
+        setStatus("Place a prop first"); task.delay(2, setModeStatus); return
+    end
+    if #propsCache >= MAX_PROPS then
+        setStatus("Already max (" .. MAX_PROPS .. ")"); task.delay(2, setModeStatus); return
+    end
+
+    local function findDupeRemote()
+        for _, p in ipairs(propsCache) do
+            local r = p:FindFirstChild("DuplicateProp")
+            if r and r:IsA("RemoteFunction") then return r end
+        end
+    end
+    if not findDupeRemote() then
+        setStatus("No DuplicateProp found"); task.delay(2, setModeStatus); return
+    end
+
+    dupeBusy = true
+    updateDupeLabel()
+    local startCount = #propsCache
+    local toDupe = MAX_PROPS - startCount
+    setStatus("Duping " .. toDupe .. "...")
+
+    task.spawn(function()
+        for i = 1, toDupe do
+            updatePropsCache()
+            local remote = findDupeRemote()
+            if not remote then break end
+            pcall(function() remote:InvokeServer() end)
+            if i < toDupe then task.wait(DUPE_DELAY) end
+        end
+        task.wait(DUPE_SETTLE)
+        updatePropsCache(); captureOriginals()
+        dupeBusy = false
+        updateDupeLabel()
+
+        local actual = #propsCache
+        if actual >= MAX_PROPS then setStatus("Duped to " .. MAX_PROPS)
+        elseif actual > startCount then setStatus("Partial " .. actual .. "/" .. MAX_PROPS)
+        else setStatus("Dupe failed") end
+
+        if mode == "orbit" then startOrbit()
+        elseif mode == "chaos" then startChaos()
+        elseif mode == "chaos_void" then startChaosVoid()
+        elseif mode == "escort" then
+            for _, prop in ipairs(propsCache) do
+                if prop:IsA("Model") and not escortState[prop] then
+                    escortState[prop] = {
+                        offset = Vector3.new(
+                            (math.random()-0.5)*ESCORT_SPREAD,
+                            math.random(0,3),
+                            (math.random()-0.5)*ESCORT_SPREAD
+                        )
+                    }
+                end
+            end
+        end
+        task.delay(2.5, setModeStatus)
+    end)
+end
+
+--============ Modes ============
+function startOrbit()
+    resetStates(); distributeProps()
+    mode = "orbit"; setStatus("Orbit")
+    for _, t in ipairs(targets) do
+        for _, prop in ipairs(propGroups[t] or {}) do
+            local r = (t.kind == "vehicle") and VEH_ORBIT_RADIUS or BODY_ORBIT_RADIUS
+            local h = (t.kind == "vehicle") and VEH_HEIGHT or BODY_HEIGHT_VAR
+            orbitState[prop] = {
+                angle  = math.random() * math.pi * 2,
+                speed  = BODY_ORBIT_SPEED * (0.7 + math.random() * 0.6),
+                radius = r + (math.random() - 0.3) * 0.8,
+                yOff   = (math.random() - 0.5) * h,
+            }
+        end
+    end
+end
+
+local function makeChaosState()
+    local dir = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5)
+    if dir.Magnitude < 0.01 then dir = Vector3.new(1,0,0) end
+    dir = dir.Unit
+    local spd = BODY_CHAOS_SPEED_MIN + math.random() * (BODY_CHAOS_SPEED_MAX - BODY_CHAOS_SPEED_MIN)
+    local av = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5)
+    if av.Magnitude < 0.01 then av = Vector3.new(1,1,1) end
+    av = av.Unit * (BODY_SPIN_MIN + math.random() * (BODY_SPIN_MAX - BODY_SPIN_MIN))
+    local so = Vector3.new(math.random()-0.5, math.random()-0.5, math.random()-0.5)
+    if so.Magnitude < 0.01 then so = Vector3.new(1,0,0) end
+    so = so.Unit * (math.random() * BODY_CHAOS_RADIUS)
+    return {
+        offset = so, vel = dir * spd,
+        rot = CFrame.Angles(math.random()*6.28, math.random()*6.28, math.random()*6.28),
+        av = av,
+    }
+end
+
+function startChaos()
+    resetStates(); distributeProps()
+    mode = "chaos"; setStatus("Chaos")
+    for _, t in ipairs(targets) do
+        for _, prop in ipairs(propGroups[t] or {}) do
+            chaosState[prop] = makeChaosState()
+        end
+    end
+end
+
+function startChaosVoid()
+    resetStates()
+    updatePropsCache(); captureOriginals()
+    mode = "chaos_void"; setStatus("Chaos Void")
+    for _, prop in ipairs(propsCache) do
+        if prop:IsA("Model") then chaosState[prop] = makeChaosState() end
+    end
+end
+
+--============ Escort (instant-burst two-phase) ============
+local function newEscortOffset()
+    return Vector3.new(
+        (math.random()-0.5)*ESCORT_SPREAD,
+        math.random(0,3),
+        (math.random()-0.5)*ESCORT_SPREAD
+    )
+end
+
+--=== THE FIX: immediate burst to a new position on phase change ===
+local function burstFlushTo(receiverRef)
+    if not receiverRef then return end
+    local baseCF = cfOf(receiverRef)
+    if not baseCF then return end
+
+    updatePropsCache()
+    for _, prop in ipairs(propsCache) do
+        if prop:IsA("Model") and prop.Parent then
+            local s = escortState[prop]
+            if not s then
+                s = { offset = newEscortOffset() }
+                escortState[prop] = s
+            end
+            local cf = baseCF * CFrame.new(s.offset)
+            pending += 1
+            task.spawn(function()
+                positionProp(prop, cf)
+                pending -= 1
+            end)
+        end
+    end
+end
+
+local function startEscort(toMe)
+    updatePropsCache(); captureOriginals()
+    resetStates()
+
+    if #targets == 0 then
+        setStatus("Select sender first"); task.delay(2, setModeStatus); return
+    end
+    local sender = targets[1]
+
+    local receiver
+    if toMe then
+        receiver = {kind = "me", obj = lp}
+    else
+        if not secondTarget then
+            setStatus("Pick dest target first"); task.delay(2, setModeStatus); return
+        end
+        receiver = secondTarget
+    end
+
+    mode = "escort"
+    escortSender   = sender
+    escortReceiver = receiver
+    escortToMe     = toMe
+    escortPhase    = "sender"
+
+    for _, prop in ipairs(propsCache) do
+        if prop:IsA("Model") then
+            escortState[prop] = { offset = newEscortOffset() }
+        end
+    end
+
+    -- IMMEDIATE burst to sender (like void's instant teleport)
+    burstFlushTo(sender)
+    setStatus("Waiting sit on " .. refLabel(sender))
+end
+
+local function checkEscortTransition()
+    if mode ~= "escort" or escortPhase ~= "sender" then return end
+    local sender = escortSender
+    if not sender then return end
+
+    local shouldTrans = false
+
+    if sender.kind == "player" then
+        if not sender.obj or not sender.obj.Parent then
+            shouldTrans = true
+        else
+            local char = sender.obj.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Sit then shouldTrans = true end
+        end
+    elseif sender.kind == "vehicle" then
+        if not sender.obj or not sender.obj.Parent then shouldTrans = true end
+    end
+
+    if shouldTrans then
+        escortPhase = "receiver"
+        -- new offsets for the receiver
+        for _, s in pairs(escortState) do
+            s.offset = newEscortOffset()
+        end
+        -- IMMEDIATE burst to receiver — no heartbeat delay
+        burstFlushTo(escortReceiver)
+        setStatus("Delivered → " .. refLabel(escortReceiver))
+    end
+end
+
+local function stopAll()
+    mode = "idle"; setStatus("Idle")
+    updatePropsCache()
+    for _, prop in ipairs(propsCache) do
+        if prop:IsA("Model") and originalPivots[prop] then
+            task.spawn(positionProp, prop, originalPivots[prop])
+        end
+    end
+    resetStates()
+end
+
+--============ Animation tick ============
+local function advanceAnimations(dt)
+    if mode == "orbit" then
+        for _, s in pairs(orbitState) do s.angle += s.speed * dt end
+    elseif mode == "chaos" or mode == "chaos_void" then
+        for _, s in pairs(chaosState) do
+            s.offset += s.vel * dt
+            s.rot = s.rot * CFrame.Angles(s.av.X*dt, s.av.Y*dt, s.av.Z*dt)
+            if s.offset.Magnitude > BODY_CHAOS_RADIUS then
+                s.vel = -s.vel * 0.9
+                s.offset = s.offset.Unit * BODY_CHAOS_RADIUS
+                s.av = s.av * 1.05
+            end
+        end
+    end
+end
+
+--============ Teleport detection ============
+local function checkTeleport(obj, pos)
+    if not obj or not pos then return false end
+    local last = lastPositions[obj]
+    local jumped = last and (pos - last).Magnitude > TELEPORT_STUDS
+    lastPositions[obj] = pos
+    return jumped
+end
+
+local function detectTeleports()
+    local teleported = false
+    for _, t in ipairs(targets) do
+        if checkTeleport(t.obj, posOf(t)) then teleported = true end
+    end
+    if mode == "escort" then
+        local followRef = (escortPhase == "sender") and escortSender or escortReceiver
+        if followRef then
+            local obj = (followRef.kind == "me") and lp or followRef.obj
+            if checkTeleport(obj, posOf(followRef)) then teleported = true end
+        end
+    end
+    return teleported
+end
+
+--============ Compute CFrame ============
+local function computeCF(t, prop)
+    if mode == "chaos_void" then
+        local s = chaosState[prop]
+        if not s then return nil end
+        return CFrame.new(VOID_POS + s.offset) * s.rot
+    end
+
+    --=== Escort: pure static-offset follow, no rotation ===
+    if mode == "escort" then
+        local followRef = (escortPhase == "sender") and escortSender or escortReceiver
+        if not followRef then return nil end
+        local baseCF = cfOf(followRef)
+        local s = escortState[prop]
+        if baseCF and s then
+            return baseCF * CFrame.new(s.offset)
+        end
+        return nil
+    end
+
+    if not t then return nil end
+
+    if t.kind == "player" then
+        local char = t.obj and t.obj.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        local hum  = char and char:FindFirstChildOfClass("Humanoid")
+        local sitting = hum and hum.Sit
+
+        if sitting or not hrp then
+            if voidedProps[prop] then return nil end
+            voidedProps[prop] = true
+            return CFrame.new(VOID_POS)
+        end
+        voidedProps[prop] = nil
+
+        if mode == "orbit" then
+            local s = orbitState[prop]
+            if not s then return nil end
+            return CFrame.new(Vector3.new(
+                hrp.Position.X + math.cos(s.angle) * s.radius,
+                hrp.Position.Y + s.yOff,
+                hrp.Position.Z + math.sin(s.angle) * s.radius
+            ))
+        elseif mode == "chaos" then
+            local s = chaosState[prop]
+            if not s then return nil end
+            return CFrame.new(hrp.Position + s.offset) * s.rot
+        end
+
+    elseif t.kind == "vehicle" then
+        if not t.obj or not t.obj.Parent then return nil end
+        local ok, vehCF = pcall(function() return t.obj:GetPivot() end)
+        if not ok or not vehCF then return nil end
+        voidedProps[prop] = nil
+
+        if mode == "orbit" then
+            local s = orbitState[prop]
+            if not s then return nil end
+            return vehCF * CFrame.new(
+                math.cos(s.angle) * s.radius, s.yOff, math.sin(s.angle) * s.radius
+            )
+        elseif mode == "chaos" then
+            local s = chaosState[prop]
+            if not s then return nil end
+            return vehCF * CFrame.new(s.offset) * s.rot
+        end
+    end
+    return nil
+end
+
+--============ Update loop ============
+RunService.Heartbeat:Connect(function(rawDt)
+    if mode == "idle" then sendAccum = 0; return end
+    local needsTargets = (mode == "orbit" or mode == "chaos")
+    if needsTargets and #targets == 0 then sendAccum = 0; return end
+
+    local dt = math.min(rawDt, 0.1)
+    advanceAnimations(dt)
+
+    if mode == "escort" then checkEscortTransition() end
+
+    local teleported = detectTeleports()
+
+    sendAccum += dt
+    if not teleported then
+        if sendAccum < SEND_INTERVAL then return end
+        if pending >= MAX_PENDING then
+            if sendAccum > 0.5 then sendAccum = 0.5 end
+            return
+        end
+    end
+
+    local flat = {}
+    if mode == "chaos_void" or mode == "escort" then
+        for _, prop in ipairs(propsCache) do
+            if prop.Parent then flat[#flat+1] = {t = nil, prop = prop} end
+        end
+    else
+        for _, t in ipairs(targets) do
+            for _, prop in ipairs(propGroups[t] or {}) do
+                if prop.Parent then flat[#flat+1] = {t = t, prop = prop} end
+            end
+        end
+    end
+    local n = #flat
+    if n == 0 then sendAccum = 0; return end
+
+    local budget = MAX_PENDING - pending
+    if teleported then
+        budget = math.max(budget, n)
+        budget = math.min(budget, MAX_PENDING * 2)
+    end
+    if budget <= 0 then sendAccum = 0; return end
+    if budget > n then budget = n end
+
+    sendAccum = 0
+
+    local startIdx = ((cursor - 1) % n) + 1
+    local sent = 0
+    local lastProcessed = startIdx - 1
+
+    for k = 0, n - 1 do
+        if sent >= budget then break end
+        local idx  = ((startIdx - 1 + k) % n) + 1
+        local item = flat[idx]
+        lastProcessed = idx
+        local cf = computeCF(item.t, item.prop)
+        if cf then
+            sent += 1
+            pending += 1
+            task.spawn(function()
+                positionProp(item.prop, cf)
+                pending -= 1
+   
